@@ -1,0 +1,346 @@
+// ============================================================
+// Costa Vista Finance DSA CRM — Prisma PostgreSQL Schema
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---- Enums ----
+
+enum RoleName {
+  SUPER_ADMIN
+  MANAGER
+  TELECALLER
+  OPERATIONS
+  ACCOUNTS
+  FIELD_STAFF
+  CHANNEL_PARTNER
+}
+
+enum LoanType {
+  HOME_LOAN
+  PERSONAL_LOAN
+  BUSINESS_LOAN
+  LOAN_AGAINST_PROPERTY
+  VEHICLE_LOAN
+  WORKING_CAPITAL
+  OTHER
+}
+
+enum LeadStage {
+  LEAD_CAPTURE
+  QUALIFIED
+  DOCUMENTS_PENDING
+  DOCUMENTS_VERIFIED
+  LOGGED_IN
+  SANCTIONED
+  DISBURSED
+  REJECTED
+  LOST
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum EmploymentType {
+  SALARIED
+  SELF_EMPLOYED_PROFESSIONAL
+  SELF_EMPLOYED_BUSINESS
+  RETIRED
+  OTHER
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  CHANNEL_PARTNER
+  ADVERTISEMENT
+  DIRECT
+  OTHER
+}
+
+enum FollowUpStatus {
+  SCHEDULED
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum FollowUpType {
+  CALL
+  MEETING
+  SITE_VISIT
+  DOCUMENT_COLLECTION
+  OTHER
+}
+
+enum EntityType {
+  LEAD
+  CUSTOMER
+  FOLLOW_UP
+  DOCUMENT
+  LENDER
+  COMMISSION
+  USER
+  SYSTEM
+}
+
+// ---- Models ----
+
+model Role {
+  id          String   @id @default(uuid())
+  name        RoleName @unique
+  description String?
+  users       User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String
+  roleId       String
+  role         Role     @relation(fields: [roleId], references: [id])
+  team         String?
+  avatarUrl    String?
+  isActive     Boolean  @default(true)
+
+  assignedLeads       Lead[]           @relation("LeadAssignee")
+  assignedFollowUps   FollowUp[]       @relation("FollowUpAssignee")
+  activities          Activity[]
+  leadAssignmentsMade LeadAssignment[] @relation("AssignmentByUser")
+  leadAssignmentsReceived LeadAssignment[] @relation("AssignedToUser")
+  statusHistories     LeadStatusHistory[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([roleId])
+  @@map("users")
+}
+
+model Customer {
+  id              String         @id @default(uuid())
+  fullName        String
+  mobile          String         @unique
+  email           String?
+  city            String
+  state           String
+  pinCode         String
+  employmentType  EmploymentType
+  monthlyIncome   Decimal        @db.Decimal(14, 2)
+  cibilScoreRange String
+  notes           String?
+
+  leads           Lead[]
+  activities      Activity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([mobile])
+  @@index([city])
+  @@map("customers")
+}
+
+model Lead {
+  id             String     @id @default(uuid())
+  leadId         String     @unique // e.g. "CV-2024-0001"
+  customerId     String
+  customer       Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerName   String
+  mobile         String
+  email          String?
+  city           String
+  state          String
+  employmentType EmploymentType
+  monthlyIncome  Decimal    @db.Decimal(14, 2)
+  loanType       LoanType
+  requiredAmount Decimal    @db.Decimal(14, 2)
+  stage          LeadStage  @default(LEAD_CAPTURE)
+  priority       Priority   @default(MEDIUM)
+  assignedToId   String
+  assignedTo     User       @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  assignedToName String
+  source         LeadSource @default(DIRECT)
+
+  // Lender details
+  lenderId          String?
+  lender            Lender?   @relation(fields: [lenderId], references: [id])
+  lenderName        String?
+  applicationNumber String?
+  lanNumber         String?
+  loginDate         DateTime?
+
+  // Financial outcomes
+  sanctionedAmount  Decimal?  @db.Decimal(14, 2)
+  sanctionDate      DateTime?
+  disbursedAmount   Decimal?  @db.Decimal(14, 2)
+  disbursementDate  DateTime?
+
+  // Mandatory reason tracking
+  rejectionReason   String?
+  lossReason        String?
+  notes             String?
+
+  followUps       FollowUp[]
+  activities      Activity[]
+  statusHistories LeadStatusHistory[]
+  assignments     LeadAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([mobile])
+  @@index([stage])
+  @@index([assignedToId])
+  @@index([loanType])
+  @@index([createdAt])
+  @@map("leads")
+}
+
+model LeadStatusHistory {
+  id         String    @id @default(uuid())
+  leadId     String
+  lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromStage  LeadStage?
+  toStage    LeadStage
+  reason     String?
+  changedById String
+  changedBy  User      @relation(fields: [changedById], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+  @@index([changedById])
+  @@map("lead_status_histories")
+}
+
+model LeadAssignment {
+  id           String   @id @default(uuid())
+  leadId       String
+  lead         Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromUserId   String?
+  toUserId     String
+  toUser       User     @relation("AssignedToUser", fields: [toUserId], references: [id])
+  assignedById String
+  assignedBy   User     @relation("AssignmentByUser", fields: [assignedById], references: [id])
+  notes        String?
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+  @@index([toUserId])
+  @@map("lead_assignments")
+}
+
+model FollowUp {
+  id             String         @id @default(uuid())
+  leadId         String
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  leadDisplayId  String
+  customerName   String
+  assignedToId   String
+  assignedTo     User           @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
+  assignedToName String
+  scheduledAt    DateTime
+  status         FollowUpStatus @default(SCHEDULED)
+  type           FollowUpType   @default(CALL)
+  priority       Priority       @default(MEDIUM)
+  notes          String?
+  outcome        String?
+  completedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([assignedToId])
+  @@index([scheduledAt])
+  @@index([status])
+  @@map("follow_ups")
+}
+
+model Activity {
+  id            String     @id @default(uuid())
+  leadId        String?
+  lead          Lead?      @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadDisplayId String?
+  customerId    String?
+  customer      Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  userId        String
+  user          User       @relation(fields: [userId], references: [id])
+  userName      String
+  action        String
+  details       String
+  entityType    EntityType
+
+  timestamp DateTime @default(now())
+
+  @@index([leadId])
+  @@index([customerId])
+  @@index([userId])
+  @@index([timestamp])
+  @@map("activities")
+}
+
+model Lender {
+  id              String   @id @default(uuid())
+  name            String   @unique
+  contactPerson   String
+  contactEmail    String
+  contactPhone    String
+  interestRateMin Decimal  @db.Decimal(5, 2)
+  interestRateMax Decimal  @db.Decimal(5, 2)
+  maxLoanAmount   Decimal  @db.Decimal(14, 2)
+  processingFee   String
+  isActive        Boolean  @default(true)
+
+  leads Lead[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("lenders")
+}
+
+model ChannelPartner {
+  id                    String   @id @default(uuid())
+  name                  String
+  companyName           String?
+  mobile                String   @unique
+  email                 String
+  city                  String
+  panNumber             String?
+  kycStatus             String   @default("Pending")
+  commissionType        String   @default("Percentage")
+  commissionValue       Decimal  @db.Decimal(6, 2)
+  totalLeads            Int      @default(0)
+  totalDisbursed        Decimal  @default(0) @db.Decimal(14, 2)
+  totalCommissionEarned Decimal  @default(0) @db.Decimal(14, 2)
+  totalCommissionPaid   Decimal  @default(0) @db.Decimal(14, 2)
+  isActive              Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("channel_partners")
+}
